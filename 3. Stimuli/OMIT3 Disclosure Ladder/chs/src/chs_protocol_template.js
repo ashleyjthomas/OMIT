@@ -197,8 +197,10 @@ function buildSheetRows() {
 // needs no plugin beyond the ones already in use here. Fire-and-forget: the
 // caregiver is reading the debrief while it posts, and a failure is swallowed
 // so it can never strand anyone on a blank screen. CHS still has everything.
+let sheetUploaded = false;
 function uploadToSheet() {
-    if (!SHEETS_WEBHOOK) return;
+    if (sheetUploaded || !SHEETS_WEBHOOK) return;   // one shot: a replayed debrief must not duplicate rows
+    sheetUploaded = true;
     try {
         const payload = JSON.stringify({ headers: SHEET_COLS, rows: buildSheetRows() });
         // text/plain avoids a CORS preflight that Apps Script will not answer
@@ -249,8 +251,11 @@ timeline.push(
     start_rec,
     { timeline: built.timeline },   // nested, so an early exit skips the rest of the task but still reaches stop_rec / exit survey
     stop_rec,
-    exit_survey,
-    debrief
+    // debrief BEFORE the exit survey: chsSurvey.ExitSurveyPlugin ends the session and hands the
+    // browser back to CHS, so a trial placed after it may never be shown. The sheet upload fires
+    // from the debrief's on_load, so it was skipped too whenever the debrief did not appear.
+    debrief,
+    exit_survey
 );
 
 jsPsych.run(timeline);

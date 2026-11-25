@@ -314,6 +314,15 @@
   .omit3-why label{display:block;font:1.7cqw Arial,sans-serif;color:#444;margin-bottom:.5cqw;}
   .omit3-why textarea{width:100%;box-sizing:border-box;height:6.5cqw;font:1.9cqw Arial,sans-serif;padding:.6cqw;border:1px solid #bbb;border-radius:.6cqw;resize:none;}
   .omit3-replay{position:absolute;left:2cqw;bottom:2cqw;font:2cqw Arial,sans-serif;padding:.6cqw 1.4cqw;border-radius:1cqw;border:1px solid #bbb;background:#fff;color:#555;cursor:pointer;display:none;}
+  /* leave early: small and muted so a child does not reach for it, with a confirm step behind it */
+  .omit3-exit{position:absolute;right:1.6cqw;top:1.6cqw;font:1.5cqw Arial,sans-serif;padding:.45cqw 1.1cqw;border-radius:1cqw;border:1px solid #e0e0e0;background:rgba(255,255,255,.8);color:#9a9a9a;cursor:pointer;}
+  .omit3-exit:hover{color:#444;border-color:#bbb;}
+  .omit3-exitbox{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;z-index:9;background:#fff;border:1px solid #ccc;border-radius:1.4cqw;box-shadow:0 1cqw 3cqw rgba(0,0,0,.22);padding:2.4cqw 3cqw;text-align:center;max-width:62cqw;}
+  .omit3-exitbox p{font:700 2.4cqw Arial,sans-serif;color:#333;margin:0 0 .8cqw;}
+  .omit3-exitbox p.sub{font:400 1.8cqw/1.35 Arial,sans-serif;color:#666;margin-bottom:2cqw;}
+  .omit3-exitbox button{font:600 2cqw Arial,sans-serif;padding:.9cqw 2.2cqw;margin:0 .6cqw;border-radius:1.2cqw;border:0;cursor:pointer;}
+  .omit3-stay{background:#2f6fd6;color:#fff;}
+  .omit3-leave{background:#eee;color:#555;}
   `;
   let cssInjected = false;
   let prevKeys = new Set();   // element keys shown on the previous page
@@ -339,6 +348,7 @@
         stars: { type: 'INT', default: -1 },       // filled stars to show on the shelf (-1 hides it)
         total_stars: { type: 'INT', default: 5 },
         reward: { type: 'INT', default: 0 },       // >0: this page awards star #reward
+        allow_exit: { type: 'BOOL', default: true },   // the grown-up's "Leave study" control, top-right
         video: { type: 'STRING', default: null },   // url: play a video full-stage, advance when it ends
         dance: { type: 'COMPLEX', default: null },  // { frames: [urls], fps, ms }: narrator dances centre-stage, then advance
       },
@@ -352,6 +362,10 @@
       display.innerHTML = '<div class="omit3-wrap"><div class="omit3-stage">' + trial.scene + shelf + narrHtml +
         '<div class="omit3-why"><label>Why do you think that? Type your answer, or tell your grown-up and they can type what you say. Then press Next.</label><textarea class="omit3-whytext" autocomplete="off"></textarea></div>' +
         '<button class="omit3-replay">&#9654; hear again</button><button class="omit3-next">Next &#8250;</button>' +
+        (trial.allow_exit ? '<button class="omit3-exit" type="button">Leave study</button>' +
+          '<div class="omit3-exitbox"><p>Leave the study?</p>' +
+          '<p class="sub">Everything your child has answered so far is already saved. You will go straight to the last page, and you do not have to finish the stories.</p>' +
+          '<button class="omit3-stay" type="button">Keep going</button><button class="omit3-leave" type="button">Leave study</button></div>' : '') +
         '</div></div>';
       const narr = Narrator.attach(display.querySelector('.omit3-narrator'));
       const stage = display.querySelector('.omit3-stage');
@@ -426,6 +440,24 @@
           timer = setTimeout(finish, wait);
         }
       };
+      // Leave study: aborts the nested task timeline, so the session carries straight on to
+      // stop-recording, the debrief and the exit survey rather than stranding the family mid-story.
+      // The rows already collected stay in the data; the row this happens on is flagged exited_early.
+      const exitBtn = display.querySelector('.omit3-exit');
+      if (exitBtn) {
+        const box = display.querySelector('.omit3-exitbox');
+        exitBtn.addEventListener('click', () => { if (audio) audio.pause(); box.style.display = 'block'; });
+        display.querySelector('.omit3-stay').addEventListener('click', () => {
+          box.style.display = 'none';
+          if (audio && !finished) { const p = audio.play(); if (p && p.catch) p.catch(() => {}); }
+        });
+        display.querySelector('.omit3-leave').addEventListener('click', () => {
+          data.exited_early = 1;
+          const abort = jsPsych.abortCurrentTimeline || jsPsych.endCurrentTimeline;
+          if (abort) { try { abort.call(jsPsych); } catch (e) { /* fall through: the trial still ends */ } }
+          finish();
+        });
+      }
       replayBtn.addEventListener('click', () => { if (trial.audio) play(trial.audio, () => {}); });
       nextBtn.addEventListener('click', finish);
       if (trial.next_label) nextBtn.innerHTML = trial.next_label;

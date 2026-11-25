@@ -38,12 +38,28 @@ fullscreen → video config → video consent → payment email → preload → 
 welcome → practice (Sam; Quinn = best friend, Rowan = friend: ball → "Who is Sam better friends with?" (wording check; expected: best friend) → the two test sharing items themselves, ice cream cone and candy, worded exactly as the real ones and in this version's `dv_item_first` order) → star 1 → "Let's get started" →
 4 trials in the version's order, each: intro → two establishing pages → classmate 1 (meets; what was not told, then what was told) → classmate 2 (same) →
 four yes/no checks ("Did P tell C <content>?": higher-rung content for classmate 1 then 2, then the other content for classmate 1 then 2; corrected and re-asked if wrong, and "That's right!" after every correct answer) → better friends with? (+Why) → single ice cream cone → candy → star →
-"All done" (Finish button returns to CHS) → **stop recording** → exit survey → debrief.
+"All done" (Finish button returns to CHS) → **stop recording** → debrief → exit survey.
+
+The debrief comes **before** the exit survey on purpose: `chsSurvey.ExitSurveyPlugin` ends the
+session and hands the browser back to CHS, so a trial after it may never be shown — with the debrief
+there, caregivers sometimes saw no debrief at all, and the Google Sheet upload, which fires from the
+debrief's `on_load`, was skipped with it. One consequence to keep in mind: the sheet row is now
+written before the caregiver reaches the exit survey, so a family who withdraws there will already
+have a row in the sheet. CHS remains the source of truth; delete the row by its `session_id` if that
+happens.
 
 Story pages play their narration and advance on their own (~0.9 s after the audio ends); a "hear again"
 button replays, and a Next button appears only if audio fails. Choice pages make the two characters
 clickable when the narration ends; the chosen one is highlighted; on Why? pages a text box appears for the parent to type the child's
 answer (saved as `why_text`; the webcam recording is the backup) before clicking Next. The ball item gives corrective feedback up to 3 attempts.
+
+**Leaving early.** Every task page carries a small, muted "Leave study" button (top-right), with a
+confirm step behind it so a child cannot trigger it with one tap — "Keep going" is the prominent
+button and resumes the narration where it paused. Choosing to leave flags that row `exited_early: 1`,
+ends the nested task timeline and carries straight on to stop-recording, the debrief and the exit
+survey, so the family is never stranded mid-story and the partial data still reaches both CHS and the
+sheet. Verified: leaving on the first page lands on the trial that follows the task, with the
+remaining stories skipped. `allow_exit: false` on a trial removes the button from that page.
 
 Progress: a shelf of five stars (top-left) fills as the child goes — one after practice and one after each
 story, each with a short reward page (big star flies to the shelf; confetti and "You did it!" on the fifth).
