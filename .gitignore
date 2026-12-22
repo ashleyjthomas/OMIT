@@ -25,3 +25,6 @@ Rplots.pdf
 # NOTE: model caches (5. Analysis/results/models/*.rds) are intentionally
 # NOT ignored -- they are kept in the repository so results reproduce
 # without refitting every model.
+
+# Claude Code notes: keep local, never publish
+CLAUDE.md
