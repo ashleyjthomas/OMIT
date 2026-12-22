@@ -391,11 +391,21 @@
       prevKeys = nowKeys;
       const t0 = performance.now();
       const data = { choice: null, rt: null, attempts: 0, audio_ok: null, audio_key: Array.isArray(trial.audio) ? trial.audio.map((a) => a.key).join('+') : trial.audio };
-      let readyAt = null, finished = false, audio = null, timer = null;
+      let readyAt = null, finished = false, audio = null, timer = null, watch = null;
+
+      // A stalled audio element can fire neither 'ended' nor 'error'. Everything that re-arms the
+      // stage runs from play()'s onEnd, so without this a trial can hang with the choice zones dead
+      // and no Next or Replay button to escape with. The watchdog polls playback position and gives
+      // up only after WATCH_STALL_TICKS ticks with no progress, so slow-but-working playback (a long
+      // clip buffering over a poor connection) is never cut short.
+      const WATCH_TICK_MS = 2000, WATCH_STALL_TICKS = 6;   // 12 s without progress
+      let watchPaused = false;    // the exit dialog pauses the narration on purpose; don't count that as a stall
+      const stopWatch = () => { if (watch) { clearInterval(watch); watch = null; } };
 
       const finish = () => {
         if (finished) return; finished = true;
         if (audio) { audio.pause(); audio = null; }
+        stopWatch();
         if (timer) clearTimeout(timer);
         const ta = display.querySelector('.omit3-whytext'); if (trial.why && ta) data.why_text = ta.value.trim();
         narr.stop();
@@ -407,19 +417,36 @@
       const shakeOff = () => { stage.querySelectorAll('.shake').forEach((z) => z.classList.remove('shake')); };
       const play = (key, onEnd) => {
         if (audio) { audio.pause(); }
+        stopWatch();
         if (!key) { onEnd && onEnd(); return; }
         if (Array.isArray(key)) {   // sequence of segments, each optionally shaking one side while it plays
           const seq = key.slice();
           const step = (ok) => { shakeOff(); const it = seq.shift(); if (!it) { onEnd && onEnd(ok !== false); return; } if (it.shake) shakeOn(it.shake); play(it.key, step); };
           step(true); return;
         }
-        audio = new Audio(); audio.crossOrigin = 'anonymous'; audio.src = audioUrl(key);
+        const a = new Audio(); audio = a; a.crossOrigin = 'anonymous'; a.src = audioUrl(key);
         let done = false;
-        const end = (ok) => { if (done) return; done = true; narr.silent(); if (data.audio_ok === null) data.audio_ok = ok; onEnd && onEnd(ok); };
-        narr.talk(audio);
-        audio.addEventListener('ended', () => end(true));
-        audio.addEventListener('error', () => end(false));
-        const p = audio.play();
+        const end = (ok, stalled) => {
+          if (done) return; done = true;
+          if (audio !== a) return;    // superseded by a later play(); that call owns the watchdog now
+          stopWatch();
+          narr.silent();
+          if (data.audio_ok === null) data.audio_ok = ok;
+          if (stalled) { data.audio_stalled = (data.audio_stalled || 0) + 1; data.audio_stalled_key = key; }
+          onEnd && onEnd(ok);
+        };
+        let lastT = -1, flat = 0;
+        watch = setInterval(() => {
+          if (done || audio !== a) { stopWatch(); return; }
+          if (watchPaused) return;
+          const t = a.currentTime;
+          if (t > lastT + 0.05) { lastT = t; flat = 0; return; }
+          if (++flat >= WATCH_STALL_TICKS) end(false, true);
+        }, WATCH_TICK_MS);
+        narr.talk(a);
+        a.addEventListener('ended', () => end(true));
+        a.addEventListener('error', () => end(false));
+        const p = a.play();
         if (p && p.catch) p.catch(() => end(false));
       };
       const late = Array.from(stage.querySelectorAll('.o3-late'));
@@ -446,9 +473,9 @@
       const exitBtn = display.querySelector('.omit3-exit');
       if (exitBtn) {
         const box = display.querySelector('.omit3-exitbox');
-        exitBtn.addEventListener('click', () => { if (audio) audio.pause(); box.style.display = 'block'; });
+        exitBtn.addEventListener('click', () => { watchPaused = true; if (audio) audio.pause(); box.style.display = 'block'; });
         display.querySelector('.omit3-stay').addEventListener('click', () => {
-          box.style.display = 'none';
+          box.style.display = 'none'; watchPaused = false;
           if (audio && !finished) { const p = audio.play(); if (p && p.catch) p.catch(() => {}); }
         });
         display.querySelector('.omit3-leave').addEventListener('click', () => {
@@ -458,7 +485,14 @@
           finish();
         });
       }
-      replayBtn.addEventListener('click', () => { if (trial.audio) play(trial.audio, () => {}); });
+      // Replay doubles as a manual escape hatch: on a choice trial where nothing has been picked yet
+      // it re-arms the zones, so a grown-up can recover the trial even if the stage was left un-armed.
+      const rearm = () => {
+        if (!trial.choices || finished || data.choice !== null) return;
+        stage.classList.add('ready');
+        if (readyAt === null) readyAt = performance.now();
+      };
+      replayBtn.addEventListener('click', () => { if (trial.audio) play(trial.audio, rearm); else rearm(); });
       nextBtn.addEventListener('click', finish);
       if (trial.next_label) nextBtn.innerHTML = trial.next_label;
 
